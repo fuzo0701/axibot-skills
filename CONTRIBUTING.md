@@ -9,10 +9,17 @@ Thank you for adding a skill. 스킬을 보내 주셔서 고맙습니다.
 3. Run `node tools/validate.ts`. Fix each error.
 4. Open a pull request. Say what the skill does and how you tested it with an agent.
 
+## Add an agent template
+
+1. Make `agents/<id>.json` (see [README.md](README.md#agent-templates--에이전트-템플릿)).
+2. Every skill in `skills` must be in `skills/` of this repository.
+3. Run `node tools/validate.ts` and open a pull request. Say how you tested the agent.
+
 ## Change a skill
 
 - Increase `version` in `skill.json`. The check fails when the files change and the version does not.
 - An update reaches every agent that has the skill on. Keep changes compatible, or say clearly what changed.
+- For a template, increase `version` in `agents/<id>.json`. Agents made from the template keep their instructions.
 
 ## Rules
 

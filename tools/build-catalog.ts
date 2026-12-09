@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
-import { checkSkill, SKILLS_DIR, skillFolders } from "./rules.ts";
+import { checkAgents, checkSkill, SKILLS_DIR, skillFolders } from "./rules.ts";
 
 const repoRoot = process.cwd();
 const option = (name: string): string | undefined =>
@@ -39,11 +39,14 @@ for (const folder of folders) {
   });
 }
 
+const { agents, problems: agentProblems } = await checkAgents(repoRoot, new Set(skills.map((skill) => skill.name)));
+problems.push(...agentProblems);
+
 if (problems.length > 0) {
   for (const problem of problems) console.error(`error: ${problem}`);
   process.exit(1);
 }
 
-const catalog = { schemaVersion: 1, repo, commit, builtAt: new Date().toISOString(), skills };
+const catalog = { schemaVersion: 1, repo, commit, builtAt: new Date().toISOString(), skills, agents };
 await writeFile(out, `${JSON.stringify(catalog, null, 2)}\n`);
-console.log(`wrote ${out}: ${skills.length} skill(s) at ${commit}`);
+console.log(`wrote ${out}: ${skills.length} skill(s) and ${agents.length} agent template(s) at ${commit}`);

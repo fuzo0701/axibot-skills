@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, readdir, readFile } from "node:fs/promises";
+import { type Dirent, lstat, readdir, readFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 
 export const SKILLS_DIR = "skills";
@@ -295,4 +295,257 @@ export async function skillFolders(repoRoot: string): Promise<{ folders: string[
     else problems.push(`${SKILLS_DIR}/${entry.name}: only skill folders belong in ${SKILLS_DIR}/`);
   }
   return { folders: folders.sort(), problems };
+}
+
+export const AGENTS_DIR = "agents";
+export const AGENT_ID = SKILL_NAME;
+
+export const AGENT_LIMITS = {
+  idChars: 64,
+  fileBytes: 64 * 1024,
+  nameChars: 40,
+  titleChars: 60,
+  descriptionChars: 300,
+  instructionsChars: 20_000,
+  skills: 16,
+} as const;
+
+export const AGENT_CATEGORIES = [
+  "research",
+  "productivity",
+  "sales",
+  "management",
+  "finance",
+  "engineering",
+  "marketing",
+  "other",
+] as const;
+
+export const AGENT_ACCESS = ["workspace", "ask"] as const;
+
+export const LANGUAGES = ["ko", "en"] as const;
+
+export const ANIMALS = [
+  "cat-white",
+  "puppy",
+  "rabbit",
+  "penguin",
+  "turtle",
+  "sheep",
+  "hedgehog",
+  "budgie",
+  "hamster",
+  "cat-black",
+  "corgi",
+  "frog",
+  "pig",
+  "alpaca",
+  "otter",
+  "panda",
+  "cat-gray",
+  "chameleon",
+  "cow",
+  "seal",
+  "owl",
+  "cat-calico",
+  "mouse",
+  "axolotl",
+  "lion-cub",
+  "yak",
+  "bluebird",
+  "fennec",
+  "guinea-pig",
+  "poodle-white",
+] as const;
+
+export type Localized = Readonly<Record<(typeof LANGUAGES)[number], string>>;
+
+export interface CheckedAgent {
+  readonly id: string;
+  readonly version: number;
+  readonly name: Localized;
+  readonly title: Localized;
+  readonly description: Localized;
+  readonly category: string;
+  readonly instructions: string;
+  readonly skills: readonly string[];
+  readonly suggestedAccess: string;
+  readonly animal: string | null;
+  readonly license: string;
+  readonly author: string;
+  readonly path: string;
+  readonly size: number;
+  readonly sha256: string;
+}
+
+export type AgentCheck =
+  | { readonly ok: true; readonly agent: CheckedAgent }
+  | { readonly ok: false; readonly problems: readonly string[] };
+
+const AGENT_FIELDS = [
+  "id",
+  "version",
+  "name",
+  "title",
+  "description",
+  "category",
+  "instructions",
+  "skills",
+  "suggestedAccess",
+  "animal",
+  "license",
+  "author",
+] as const;
+
+function localized(value: unknown, field: string, limit: number, problems: string[]): Localized | null {
+  const record = typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+  const entries = record === null ? [] : Object.entries(record);
+  const good =
+    record !== null &&
+    entries.length === LANGUAGES.length &&
+    LANGUAGES.every((language) => {
+      const text = (record as Record<string, unknown>)[language];
+      return typeof text === "string" && text.trim() !== "" && text.trim() === text && text.length <= limit;
+    });
+  if (!good) {
+    problems.push(`${field} must be { "ko": "...", "en": "..." }, each 1 to ${limit} characters with no outer spaces`);
+    return null;
+  }
+  return record as Localized;
+}
+
+export async function checkAgent(
+  repoRoot: string,
+  fileName: string,
+  skillNames: ReadonlySet<string>,
+): Promise<AgentCheck> {
+  const where = `${AGENTS_DIR}/${fileName}`;
+  const problems: string[] = [];
+  const say = (problem: string) => problems.push(`${where}: ${problem}`);
+  const id = fileName.endsWith(".json") ? fileName.slice(0, -".json".length) : "";
+  if (id === "" || id.length > AGENT_LIMITS.idChars || !AGENT_ID.test(id)) {
+    say("the file name must be <id>.json, the id lowercase letters, digits and single hyphens");
+  }
+  const path = join(repoRoot, AGENTS_DIR, fileName);
+  const stat = await lstat(path);
+  if (!stat.isFile() || stat.isSymbolicLink()) return { ok: false, problems: [`${where}: only plain files are allowed`] };
+  const data = await readFile(path);
+  if (data.length > AGENT_LIMITS.fileBytes) say(`larger than ${AGENT_LIMITS.fileBytes} bytes`);
+  const text = data.toString("utf8");
+  for (const [kind, pattern] of SECRET_PATTERNS) {
+    if (pattern.test(text)) say(`looks like it holds a secret (${kind})`);
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { ok: false, problems: [...problems, `${where}: not valid JSON`] };
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return { ok: false, problems: [...problems, `${where}: must be a JSON object`] };
+  }
+  const record = raw as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!(AGENT_FIELDS as readonly string[]).includes(key)) say(`unknown field "${key}"`);
+  }
+  const fieldProblems: string[] = [];
+  if (record.id !== id) fieldProblems.push(`id must be "${id}", the file name`);
+  const version = record.version;
+  if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) {
+    fieldProblems.push("version must be an integer of 1 or more");
+  }
+  const name = localized(record.name, "name", AGENT_LIMITS.nameChars, fieldProblems);
+  const title = localized(record.title, "title", AGENT_LIMITS.titleChars, fieldProblems);
+  const description = localized(record.description, "description", AGENT_LIMITS.descriptionChars, fieldProblems);
+  const { category, instructions, skills, suggestedAccess, animal, license, author } = record;
+  if (typeof category !== "string" || !(AGENT_CATEGORIES as readonly string[]).includes(category)) {
+    fieldProblems.push(`category must be one of: ${AGENT_CATEGORIES.join(", ")}`);
+  }
+  if (
+    typeof instructions !== "string" ||
+    instructions.trim() === "" ||
+    instructions.length > AGENT_LIMITS.instructionsChars
+  ) {
+    fieldProblems.push(`instructions must be text of 1 to ${AGENT_LIMITS.instructionsChars} characters`);
+  }
+  const skillList =
+    Array.isArray(skills) &&
+    skills.length >= 1 &&
+    skills.length <= AGENT_LIMITS.skills &&
+    skills.every((skill) => typeof skill === "string" && SKILL_NAME.test(skill))
+      ? (skills as string[])
+      : null;
+  if (skillList === null) fieldProblems.push(`skills must list 1 to ${AGENT_LIMITS.skills} skill names`);
+  else {
+    if (new Set(skillList).size !== skillList.length) fieldProblems.push("skills must not list a skill twice");
+    for (const skill of skillList) {
+      if (!skillNames.has(skill)) fieldProblems.push(`skills names "${skill}", which is not a skill of ${SKILLS_DIR}/`);
+    }
+  }
+  if (typeof suggestedAccess !== "string" || !(AGENT_ACCESS as readonly string[]).includes(suggestedAccess)) {
+    fieldProblems.push(`suggestedAccess must be one of: ${AGENT_ACCESS.join(", ")}`);
+  }
+  if (animal !== undefined && (typeof animal !== "string" || !(ANIMALS as readonly string[]).includes(animal))) {
+    fieldProblems.push(`animal must be left out or one of: ${ANIMALS.join(", ")}`);
+  }
+  if (typeof license !== "string" || !(LICENSES as readonly string[]).includes(license)) {
+    fieldProblems.push(`license must be one of: ${LICENSES.join(", ")}`);
+  }
+  if (typeof author !== "string" || author.trim() === "" || author.length > 100) {
+    fieldProblems.push("author must be a name of 1 to 100 characters");
+  }
+  for (const problem of fieldProblems) say(problem);
+  if (problems.length > 0 || name === null || title === null || description === null || skillList === null) {
+    return { ok: false, problems };
+  }
+  return {
+    ok: true,
+    agent: {
+      id,
+      version: version as number,
+      name,
+      title,
+      description,
+      category: category as string,
+      instructions: instructions as string,
+      skills: skillList,
+      suggestedAccess: suggestedAccess as string,
+      animal: typeof animal === "string" ? animal : null,
+      license: license as string,
+      author: (author as string).trim(),
+      path: where,
+      size: data.length,
+      sha256: sha256(data),
+    },
+  };
+}
+
+export async function agentFiles(repoRoot: string): Promise<{ files: string[]; problems: string[] }> {
+  const problems: string[] = [];
+  let entries: Dirent[];
+  try {
+    entries = await readdir(join(repoRoot, AGENTS_DIR), { withFileTypes: true });
+  } catch {
+    return { files: [], problems };
+  }
+  const files: string[] = [];
+  for (const entry of entries) {
+    if (entry.isFile() && entry.name.endsWith(".json")) files.push(entry.name);
+    else problems.push(`${AGENTS_DIR}/${entry.name}: only <id>.json files belong in ${AGENTS_DIR}/`);
+  }
+  return { files: files.sort(), problems };
+}
+
+export async function checkAgents(
+  repoRoot: string,
+  skillNames: ReadonlySet<string>,
+): Promise<{ agents: CheckedAgent[]; problems: string[] }> {
+  const { files, problems } = await agentFiles(repoRoot);
+  const agents: CheckedAgent[] = [];
+  for (const fileName of files) {
+    const result = await checkAgent(repoRoot, fileName, skillNames);
+    if (result.ok) agents.push(result.agent);
+    else problems.push(...result.problems);
+  }
+  return { agents, problems };
 }
