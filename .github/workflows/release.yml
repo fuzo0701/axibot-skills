@@ -1,0 +1,38 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate skills
+        run: node tools/validate.ts
+      - name: Build catalog
+        run: node tools/build-catalog.ts --out=catalog.json "--commit=$GITHUB_SHA" "--repo=$GITHUB_REPOSITORY"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: catalog-${{ github.run_number }}
+        run: |
+          gh release create "$TAG" catalog.json \
+            --target "$GITHUB_SHA" \
+            --title "Catalog ${{ github.run_number }}" \
+            --notes "Skill catalog built from $GITHUB_SHA." \
+            --latest

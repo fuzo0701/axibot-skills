@@ -1,0 +1,12 @@
+{
+  "name": "axibot-skills",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "validate": "node tools/validate.ts",
+    "build-catalog": "node tools/build-catalog.ts"
+  }
+}
