@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "license": "MIT",
+  "author": "fuzo0701",
+  "tags": [
+    "data-quality",
+    "csv",
+    "validation",
+    "analysis",
+    "cleaning"
+  ],
+  "category": "data"
+}

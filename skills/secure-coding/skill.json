@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "license": "MIT",
+  "author": "fuzo0701",
+  "tags": [
+    "security",
+    "code-review",
+    "owasp",
+    "secrets",
+    "dependencies"
+  ],
+  "category": "coding"
+}
